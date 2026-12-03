@@ -1,29 +1,31 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Icon from '../../../components/AppIcon';
 
-const TypingArea = ({ testText, isTestActive, onKeystroke, onTestComplete, className = '' }) => {
+const TypingArea = ({ testText, isTestActive, testCompleted = false, onKeystroke, onTestComplete, className = '' }) => {
   const [userInput, setUserInput] = useState('');
   const [backspaces, setBackspaces] = useState(0);
   const textareaRef = useRef(null);
   const completionSent = useRef(false);
   const words = testText.split(' ');
-  const completedWords = userInput.trimEnd().split(' ').length;
   const currentWord = userInput.length === 0 ? 0 : Math.min(userInput.split(' ').length - 1, words.length - 1);
 
   useEffect(() => {
     if (isTestActive) {
+      setUserInput('');
+      setBackspaces(0);
       completionSent.current = false;
       textareaRef.current?.focus();
     }
   }, [isTestActive]);
 
   useEffect(() => {
-    if (!isTestActive) {
+    // Keep the finished text visible so incorrect characters remain highlighted.
+    if (!isTestActive && !testCompleted) {
       setUserInput('');
       setBackspaces(0);
       completionSent.current = false;
     }
-  }, [isTestActive]);
+  }, [isTestActive, testCompleted]);
 
   const handleInputChange = useCallback((event) => {
     if (!isTestActive || completionSent.current) return;
@@ -33,7 +35,6 @@ const TypingArea = ({ testText, isTestActive, onKeystroke, onTestComplete, class
     const removedCharacters = Math.max(0, previousValue.length - nextValue.length);
     if (removedCharacters) setBackspaces((count) => count + removedCharacters);
 
-    // Count only newly entered characters; deleted characters are tracked separately.
     let commonPrefixLength = 0;
     while (
       commonPrefixLength < previousValue.length &&
@@ -49,18 +50,12 @@ const TypingArea = ({ testText, isTestActive, onKeystroke, onTestComplete, class
       const expectedChar = testText[index];
       const isCorrect = typedChar === expectedChar;
       if (!isCorrect) addedErrors += 1;
-      onKeystroke?.({
-        char: typedChar,
-        expectedChar,
-        isCorrect,
-        charIndex: index,
-        backspaceUsed: false,
-      });
+      onKeystroke?.({ char: typedChar, expectedChar, isCorrect, charIndex: index, backspaceUsed: false });
     }
 
     setUserInput(nextValue);
 
-    // Finish as soon as the final source character (including punctuation) is entered.
+    // Complete at the final character, including a final period or other punctuation.
     if (nextValue.length >= testText.length && !completionSent.current) {
       completionSent.current = true;
       onTestComplete?.({
@@ -81,15 +76,15 @@ const TypingArea = ({ testText, isTestActive, onKeystroke, onTestComplete, class
         </div>
       </div>
 
-      <div className="p-6 min-h-[300px] max-h-[400px] overflow-y-auto">
-        <div className="text-lg leading-relaxed font-data whitespace-pre-wrap">
+      <div className="p-6 min-h-[300px]">
+        <div className="text-lg leading-relaxed font-data whitespace-pre-wrap break-words">
           {testText.split('').map((expectedChar, index) => {
             const typedChar = userInput[index];
             const isCurrent = isTestActive && index === userInput.length;
-            const className = typedChar === undefined
+            const characterClass = typedChar === undefined
               ? isCurrent ? 'bg-primary text-primary-foreground animate-pulse' : 'text-muted-foreground'
               : typedChar === expectedChar ? 'text-success bg-success/10' : 'text-error bg-error/10';
-            return <span key={index} className={className}>{expectedChar === ' ' ? '\u00a0' : expectedChar}</span>;
+            return <span key={index} className={characterClass}>{expectedChar === ' ' ? '\u00a0' : expectedChar}</span>;
           })}
           {userInput.length > testText.length && (
             <span className="text-error bg-error/10">{userInput.slice(testText.length)}</span>
