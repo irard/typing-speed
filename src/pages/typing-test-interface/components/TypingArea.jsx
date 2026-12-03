@@ -2,120 +2,136 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Icon from '../../../components/AppIcon';
 
 const FINGER_COLORS = {
-  'Left pinky': 'bg-rose-100 border-rose-300 text-rose-900',
-  'Left ring': 'bg-orange-100 border-orange-300 text-orange-900',
-  'Left middle': 'bg-amber-100 border-amber-300 text-amber-900',
-  'Left index': 'bg-lime-100 border-lime-300 text-lime-900',
-  'Right index': 'bg-sky-100 border-sky-300 text-sky-900',
-  'Right middle': 'bg-indigo-100 border-indigo-300 text-indigo-900',
-  'Right ring': 'bg-violet-100 border-violet-300 text-violet-900',
-  'Right pinky': 'bg-pink-100 border-pink-300 text-pink-900',
-  Thumbs: 'bg-slate-100 border-slate-300 text-slate-900',
+  'Left pinky': 'bg-rose-200 border-rose-400 text-rose-950',
+  'Left ring': 'bg-orange-200 border-orange-400 text-orange-950',
+  'Left middle': 'bg-amber-200 border-amber-400 text-amber-950',
+  'Left index': 'bg-lime-200 border-lime-400 text-lime-950',
+  'Right index': 'bg-sky-200 border-sky-400 text-sky-950',
+  'Right middle': 'bg-indigo-200 border-indigo-400 text-indigo-950',
+  'Right ring': 'bg-violet-200 border-violet-400 text-violet-950',
+  'Right pinky': 'bg-pink-200 border-pink-400 text-pink-950',
+  Thumbs: 'bg-slate-200 border-slate-400 text-slate-950',
 };
 
-const KEYBOARD_ROWS = [
-  [
-    ['q', 'Left pinky'], ['w', 'Left ring'], ['e', 'Left middle'], ['r', 'Left index'], ['t', 'Left index'],
-    ['y', 'Right index'], ['u', 'Right index'], ['i', 'Right middle'], ['o', 'Right ring'], ['p', 'Right pinky'],
-  ],
-  [
-    ['a', 'Left pinky'], ['s', 'Left ring'], ['d', 'Left middle'], ['f', 'Left index'], ['g', 'Left index'],
-    ['h', 'Right index'], ['j', 'Right index'], ['k', 'Right middle'], ['l', 'Right ring'], [';', 'Right pinky'],
-  ],
-  [
-    ['z', 'Left pinky'], ['x', 'Left ring'], ['c', 'Left middle'], ['v', 'Left index'], ['b', 'Left index'],
-    ['n', 'Right index'], ['m', 'Right index'], [',', 'Right middle'], ['.', 'Right ring'], ['/', 'Right pinky'],
-  ],
+const FINGER_NAMES = [
+  'Left pinky', 'Left ring', 'Left middle', 'Left index', 'Left thumb',
+  'Right thumb', 'Right index', 'Right middle', 'Right ring', 'Right pinky',
 ];
 
-const getKeyForCharacter = (character) => {
-  if (!character) return '';
-  if (character === ' ') return 'space';
-  if (character === '?') return '/';
-  if (character === '>') return '.';
-  if (character === '<') return ',';
-  if (character === ':') return ';';
-  if (character === '"') return "'";
-  if (character === '_') return '-';
-  if (character === '+') return '=';
-  if (character === '{') return '[';
-  if (character === '}') return ']';
-  if (character === '|') return '\\';
-  if (character === '!') return '1';
-  if (character === '@') return '2';
-  if (character === '#') return '3';
-  if (character === '$') return '4';
-  if (character === '%') return '5';
-  if (character === '^') return '6';
-  if (character === '&') return '7';
-  if (character === '*') return '8';
-  if (character === '(') return '9';
-  if (character === ')') return '0';
-  return character.toLowerCase();
+const KEYBOARD_ROWS = [
+  ['`','1','2','3','4','5','6','7','8','9','0','-','=','Backspace'],
+  ['Tab','q','w','e','r','t','y','u','i','o','p','[',']','\\'],
+  ['Caps','a','s','d','f','g','h','j','k','l',';','\'','Enter'],
+  ['Shift','z','x','c','v','b','n','m',',','.','/','Shift'],
+  ['Ctrl','Windows','Alt','Space','AltGr','Windows','Menu','Ctrl'],
+];
+
+const FINGER_BY_KEY = {
+  '`':'Left pinky','1':'Left pinky','q':'Left pinky','a':'Left pinky','z':'Left pinky','~':'Left pinky','!':'Left pinky',
+  '2':'Left ring','w':'Left ring','s':'Left ring','x':'Left ring','@':'Left ring',
+  '3':'Left middle','e':'Left middle','d':'Left middle','c':'Left middle','#':'Left middle',
+  '4':'Left index','r':'Left index','f':'Left index','v':'Left index','$':'Left index','5':'Left index','t':'Left index','g':'Left index','b':'Left index','%':'Left index',
+  '6':'Right index','y':'Right index','h':'Right index','n':'Right index','^':'Right index','7':'Right index','u':'Right index','j':'Right index','m':'Right index','&':'Right index',
+  '8':'Right middle','i':'Right middle','k':'Right middle',',':'Right middle','*':'Right middle','<':'Right middle',
+  '9':'Right ring','o':'Right ring','l':'Right ring','.':'Right ring','(':'Right ring','>':'Right ring',
+  '0':'Right pinky','p':'Right pinky',';':'Right pinky','/':'Right pinky','-':'Right pinky','=':'Right pinky','[':'Right pinky',']':'Right pinky','\\':'Right pinky','\'':'Right pinky',')':'Right pinky','_':'Right pinky','+':'Right pinky','{':'Right pinky','}':'Right pinky','|':'Right pinky','?':'Right pinky',':':'Right pinky','"':'Right pinky',
+  ' ':'Thumbs','Space':'Thumbs','Enter':'Right pinky','Tab':'Left pinky','Caps':'Left pinky','Shift':'Left pinky','Ctrl':'Left pinky','Windows':'Left thumb','Alt':'Left thumb','AltGr':'Right thumb','Menu':'Right pinky',
 };
 
-const getFingerForKey = (key) => {
-  if (key === 'space') return 'Thumbs';
-  for (const row of KEYBOARD_ROWS) {
-    const found = row.find(([letter]) => letter === key);
-    if (found) return found[1];
-  }
-  if ('`~1qaz'.includes(key)) return 'Left pinky';
-  if ('2wsx'.includes(key)) return 'Left ring';
-  if ('3edc'.includes(key)) return 'Left middle';
-  if ('456rtfgvb'.includes(key)) return 'Left index';
-  if ('7yuhjnm'.includes(key)) return 'Right index';
-  if ('8ik,'.includes(key)) return 'Right middle';
-  if ('9ol.'.includes(key)) return 'Right ring';
-  if ('0p;/-=[]\\'.includes(key)) return 'Right pinky';
-  return '';
+const normalizeKey = (character) => {
+  if (!character) return '';
+  if (character === ' ') return 'Space';
+  return character.toLowerCase() === character ? character : character;
+};
+
+const HandsGuide = ({ activeFinger }) => {
+  const fingers = [
+    { name: 'Left pinky', x: 18, y: 45, height: 62 },
+    { name: 'Left ring', x: 31, y: 25, height: 82 },
+    { name: 'Left middle', x: 44, y: 16, height: 91 },
+    { name: 'Left index', x: 57, y: 23, height: 84 },
+    { name: 'Left thumb', x: 72, y: 91, height: 34, rotate: -28 },
+    { name: 'Right thumb', x: 128, y: 91, height: 34, rotate: 28 },
+    { name: 'Right index', x: 143, y: 23, height: 84 },
+    { name: 'Right middle', x: 156, y: 16, height: 91 },
+    { name: 'Right ring', x: 169, y: 25, height: 82 },
+    { name: 'Right pinky', x: 182, y: 45, height: 62 },
+  ];
+
+  return (
+    <div className="mt-4 flex justify-center" aria-label="Hand and finger diagram">
+      <svg viewBox="0 0 200 130" className="h-44 w-full max-w-md" role="img">
+        <rect x="1" y="1" width="198" height="128" rx="10" fill="currentColor" className="text-muted/20" />
+        {fingers.map((finger) => {
+          const selected = activeFinger === finger.name;
+          const fill = selected ? '#3b82f6' : '#f8fafc';
+          const stroke = selected ? '#1d4ed8' : '#334155';
+          return (
+            <g key={finger.name} transform={finger.rotate ? `rotate(${finger.rotate} ${finger.x} ${finger.y})` : undefined}>
+              <rect
+                x={finger.x - 5}
+                y={finger.y}
+                width="10"
+                height={finger.height}
+                rx="5"
+                fill={fill}
+                stroke={stroke}
+                strokeWidth={selected ? 2.5 : 1.5}
+              />
+              {selected && (
+                <circle cx={finger.x} cy={finger.y + 7} r="3.2" fill="#facc15" stroke="#713f12" strokeWidth="1" />
+              )}
+            </g>
+          );
+        })}
+        <path d="M12 72 C12 108 25 120 32 128 L68 128 C70 118 72 110 78 102 C70 86 66 72 62 62 Z" fill="#f8fafc" stroke="#334155" strokeWidth="1.5" />
+        <path d="M188 72 C188 108 175 120 168 128 L132 128 C130 118 128 110 122 102 C130 86 134 72 138 62 Z" fill="#f8fafc" stroke="#334155" strokeWidth="1.5" />
+      </svg>
+    </div>
+  );
 };
 
 const KeyboardGuide = ({ character }) => {
-  const activeKey = getKeyForCharacter(character);
-  const finger = getFingerForKey(activeKey);
-  const side = finger.startsWith('Left') ? 'left' : finger.startsWith('Right') ? 'right' : 'both';
+  const key = normalizeKey(character);
+  const finger = FINGER_BY_KEY[key] || '';
 
   return (
-    <section className="mt-6 rounded-lg border border-border bg-muted/20 p-4" aria-label="Keyboard and finger guide">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+    <section className="mt-6 rounded-lg border border-border bg-muted/20 p-4" aria-label="Virtual keyboard and hand guide">
+      <div className="mb-3 flex items-center justify-between gap-3">
         <div>
           <h4 className="font-medium text-foreground">Finger guide</h4>
-          {character ? (
-            <p className="mt-1 text-sm text-muted-foreground">
-              Next key: <strong className="text-foreground">{character === ' ' ? 'Space' : character}</strong>
-              {finger && <> · Use your <strong className="text-foreground">{finger}</strong></>}
-            </p>
-          ) : <p className="mt-1 text-sm text-muted-foreground">Start typing to see which finger to use.</p>}
+          <p className="mt-1 text-sm text-muted-foreground">
+            Next key: <strong className="text-foreground">{character === ' ' ? 'Space' : character}</strong>
+            {finger && <> · Use <strong className="text-foreground">{finger}</strong></>}
+          </p>
         </div>
-        <span className="text-2xl" role="img" aria-label={`${side} hand`}>{side === 'left' ? '🤚' : side === 'right' ? '🖐️' : '🙌'}</span>
       </div>
 
-      <div className="space-y-1.5" aria-label="Virtual keyboard">
+      <div className="space-y-1" aria-label="Virtual keyboard">
         {KEYBOARD_ROWS.map((row, rowIndex) => (
           <div key={rowIndex} className="flex justify-center gap-1">
-            {row.map(([key, keyFinger]) => {
-              const isActive = activeKey === key;
+            {row.map((keyLabel) => {
+              const keyName = keyLabel === 'Space' ? ' ' : keyLabel;
+              const normalized = normalizeKey(keyName);
+              const keyFinger = FINGER_BY_KEY[keyLabel] || FINGER_BY_KEY[normalized] || '';
+              const isActive = key === keyLabel || (keyLabel === 'Space' && character === ' ');
+              const keyWidth = keyLabel === 'Space' ? 'w-44' : keyLabel === 'Backspace' || keyLabel === 'Enter' ? 'w-16' : keyLabel === 'Tab' || keyLabel === 'Caps' || keyLabel === 'Shift' ? 'w-12' : 'w-7 sm:w-8';
               return (
                 <span
-                  key={key}
-                  className={`flex h-8 min-w-7 items-center justify-center rounded border px-1 text-xs font-medium sm:h-9 sm:min-w-8 ${FINGER_COLORS[keyFinger]} ${isActive ? 'scale-110 ring-2 ring-primary ring-offset-1' : ''}`}
-                  key={key}
+                  key={`${rowIndex}-${keyLabel}`}
+                  className={`flex h-7 items-center justify-center rounded border text-[10px] font-medium sm:h-8 ${keyWidth} ${FINGER_COLORS[keyFinger] || 'border-border bg-card text-foreground'} ${isActive ? 'ring-2 ring-primary ring-offset-1 scale-110' : ''}`}
                   aria-current={isActive ? 'true' : undefined}
                 >
-                  {key.toUpperCase()}
+                  {keyLabel === ' ' ? 'SP' : keyLabel}
                 </span>
               );
             })}
           </div>
         ))}
-        <div className="flex justify-center pt-1">
-          <span className={`flex h-8 w-1/2 max-w-56 items-center justify-center rounded border text-xs font-medium ${FINGER_COLORS.Thumbs} ${activeKey === 'space' ? 'scale-105 ring-2 ring-primary ring-offset-1' : ''}`}>
-            SPACE · thumbs
-          </span>
-        </div>
       </div>
-      <p className="mt-3 text-center text-xs text-muted-foreground">Key colors show the recommended finger zone.</p>
+
+      <HandsGuide activeFinger={finger} />
+      <p className="mt-1 text-center text-xs text-muted-foreground">The highlighted hand finger matches the active keyboard key.</p>
     </section>
   );
 };
@@ -155,11 +171,7 @@ const TypingArea = ({ testText, isTestActive, testCompleted = false, onKeystroke
     if (removedCharacters) setBackspaces((count) => count + removedCharacters);
 
     let commonPrefixLength = 0;
-    while (
-      commonPrefixLength < previousValue.length &&
-      commonPrefixLength < nextValue.length &&
-      previousValue[commonPrefixLength] === nextValue[commonPrefixLength]
-    ) commonPrefixLength += 1;
+    while (commonPrefixLength < previousValue.length && commonPrefixLength < nextValue.length && previousValue[commonPrefixLength] === nextValue[commonPrefixLength]) commonPrefixLength += 1;
 
     let addedErrors = 0;
     for (let index = commonPrefixLength; index < nextValue.length; index += 1) {
@@ -202,13 +214,9 @@ const TypingArea = ({ testText, isTestActive, testCompleted = false, onKeystroke
   return (
     <div className={`bg-card border border-border rounded-lg ${className}`}>
       <div className="flex items-center justify-between p-4 border-b border-border">
-        <h3 className="text-lg font-heading font-medium text-foreground">Typing Area</h3>
-        <div className="flex items-center space-x-2 text-sm text-muted-foreground">
-          <Icon name="Type" size={16} />
-          <span>Word {Math.min(currentWord + 1, words.length)} of {words.length}</span>
-        </div>
+        <h3 class="text-lg font-heading font-medium text-foreground">Typing Area</h3>
+        <div className="flex items-center space-x-2 text-sm text-muted-foreground"><Icon name="Type" size={16} /><span>Word {Math.min(currentWord + 1, words.length)} of {words.length}</span></div>
       </div>
-
       <div className="p-6 min-h-[300px]">
         <div className="text-lg leading-relaxed font-data">
           {renderedWords}
@@ -216,25 +224,9 @@ const TypingArea = ({ testText, isTestActive, testCompleted = false, onKeystroke
         </div>
         <KeyboardGuide character={nextCharacter} />
       </div>
-
       <div className="p-4 border-t border-border">
-        <textarea
-          ref={textareaRef}
-          value={userInput}
-          onChange={handleInputChange}
-          disabled={!isTestActive}
-          placeholder={isTestActive ? 'Start typing...' : "Click 'Start Typing Test' to begin"}
-          className="w-full h-20 p-3 border border-border rounded-md resize-none focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary disabled:bg-muted disabled:cursor-not-allowed"
-          spellCheck={false}
-          autoComplete="off"
-          autoCorrect="off"
-          autoCapitalize="off"
-        />
-        <div className="mt-3 text-sm text-muted-foreground flex items-center space-x-4">
-          <span className="flex items-center space-x-1"><span className="w-3 h-3 bg-success/20 rounded" /> <span>Correct</span></span>
-          <span className="flex items-center space-x-1"><span className="w-3 h-3 bg-error/20 rounded" /> <span>Error</span></span>
-          <span className="flex items-center space-x-1"><span className="w-3 h-3 bg-primary/20 rounded" /> <span>Current</span></span>
-        </div>
+        <textarea ref={textareaRef} value={userInput} onChange={handleInputChange} disabled={!isTestActive} placeholder={isTestActive ? 'Start typing...' : "Click 'Start Typing Test' to begin"} className="w-full h-20 p-3 border border-border rounded-md resize-none focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary disabled:bg-muted disabled:cursor-not-allowed" spellCheck={false} autoComplete="off" autoCorrect="off" autoCapitalize="off" />
+        <div className="mt-3 text-sm text-muted-foreground flex items-center space-x-4"><span className="flex items-center space-x-1"><span className="w-3 h-3 bg-success/20 rounded" /> <span>Correct</span></span><span className="flex items-center space-x-1"><span className="w-3 h-3 bg-error/20 rounded" /> <span>Error</span></span><span className="flex items-center space-x-1"><span className="w-3 h-3 bg-primary/20 rounded" /> <span>Current</span></span></div>
       </div>
     </div>
   );
