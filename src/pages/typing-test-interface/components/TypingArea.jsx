@@ -1,6 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Icon from '../../../components/AppIcon';
 
+/* ------------------------------------------------------------------ */
+/*  Finger guide: keyboard + translucent outlined fingers                */
+/* ------------------------------------------------------------------ */
+
 const FINGER_COLORS = {
   'Left pinky': '#ef4444',
   'Left ring': '#f59e0b',
@@ -12,25 +16,6 @@ const FINGER_COLORS = {
   'Right pinky': '#22c55e',
   Thumbs: '#64748b',
 };
-
-const KEY_ROWS = [
-  [
-    ['`', 11], ['1', 25], ['2', 39], ['3', 53], ['4', 67], ['5', 81], ['6', 95], ['7', 109], ['8', 123], ['9', 137], ['0', 151], ['-', 165], ['=', 179],
-  ],
-  [
-    ['q', 19], ['w', 33], ['e', 47], ['r', 61], ['t', 75], ['y', 89], ['u', 103], ['i', 117], ['o', 131], ['p', 145], ['[', 159], [']', 173], ['\\', 187],
-  ],
-  [
-    ['a', 23], ['s', 37], ['d', 51], ['f', 65], ['g', 79], ['h', 93], ['j', 107], ['k', 121], ['l', 135], [';', 149], ["'", 163],
-  ],
-  [
-    ['z', 31], ['x', 45], ['c', 59], ['v', 73], ['b', 87], ['n', 101], ['m', 115], [',', 129], ['.', 143], ['/', 157],
-  ],
-];
-
-const KEY_Y = [22, 43, 64, 85];
-const KEY_X = Object.fromEntries(KEY_ROWS.flatMap((row, rowIndex) => row.map(([key, x]) => [key, [x, KEY_Y[rowIndex]]])));
-KEY_X.Space = [109, 108];
 
 const FINGER_BY_KEY = {
   '`':'Left pinky','1':'Left pinky','q':'Left pinky','a':'Left pinky','z':'Left pinky',
@@ -44,29 +29,110 @@ const FINGER_BY_KEY = {
   ' ':'Thumbs', Space:'Thumbs',
 };
 
-const FINGERS = [
-  { name: 'Left pinky', x: 17, y: 126, length: 38 },
-  { name: 'Left ring', x: 35, y: 115, length: 49 },
-  { name: 'Left middle', x: 53, y: 110, length: 54 },
-  { name: 'Left index', x: 71, y: 116, length: 48 },
-  { name: 'Thumbs', x: 91, y: 154, length: 27 },
-  { name: 'Thumbs', x: 127, y: 154, length: 27 },
-  { name: 'Right index', x: 147, y: 116, length: 48 },
-  { name: 'Right middle', x: 165, y: 110, length: 54 },
-  { name: 'Right ring', x: 183, y: 115, length: 49 },
-  { name: 'Right pinky', x: 201, y: 126, length: 38 },
+const SHIFTED_KEYS = { '~':'`','!':'1','@':'2','#':'3','$':'4','%':'5','^':'6','&':'7','*':'8','(':'9',')':'0','_':'-','+':'=','{':'[','}':']','|':'\\',':':';','"':"'",'<':',','>':'.','?':'/' };
+const SHIFT_OF = Object.fromEntries(Object.entries(SHIFTED_KEYS).map(([shifted, base]) => [base, shifted]));
+const getActiveKey = (character) => !character ? '' : character === ' ' ? 'Space' : SHIFTED_KEYS[character] || character.toLowerCase();
+
+/* ---- Keyboard layout (SVG units) ---- */
+const KEY_W = 18;
+const KEY_H = 20;
+const PITCH = 20;
+const HOME_Y = 60;
+const MIRROR = 248; // hands are mirrored around x = 124
+
+const LAYOUT = [
+  { y: 16, x: 10, keys: ['`','1','2','3','4','5','6','7','8','9','0','-','='] },
+  { y: 38, x: 20, keys: ['q','w','e','r','t','y','u','i','o','p','[',']','\\'] },
+  { y: HOME_Y, x: 25, keys: ['a','s','d','f','g','h','j','k','l',';',"'"] },
+  { y: 82, x: 35, keys: ['z','x','c','v','b','n','m',',','.','/'] },
 ];
 
-const SHIFTED_KEYS = { '~':'`','!':'1','@':'2','#':'3','$':'4','%':'5','^':'6','&':'7','*':'8','(':'9',')':'0','_':'-','+':'=','{':'[','}':']','|':'\\',':':';','"':"'",'<':',','>':'.','?':'/' };
-const getActiveKey = (character) => !character ? '' : character === ' ' ? 'Space' : SHIFTED_KEYS[character] || character.toLowerCase();
+const HOME_KEYS = new Set(['a', 's', 'd', 'f', 'j', 'k', 'l', ';']);
+
+const KEYS = LAYOUT.flatMap((row) =>
+  row.keys.map((label, i) => ({ label, cx: row.x + KEY_W / 2 + i * PITCH, cy: row.y }))
+);
+
+const KEY_POS = Object.fromEntries(KEYS.map((k) => [k.label, [k.cx, k.cy]]));
+KEY_POS.Space = [124, 104];
+
+const SPACE_BAR = { x: 64, y: 94, w: 120, h: 20 };
+const MODIFIERS = [
+  { label: 'Ctrl', x: 10, w: 28 },
+  { label: 'Alt', x: 40, w: 22 },
+  { label: 'Alt Gr', x: 186, w: 26 },
+  { label: 'Ctrl', x: 214, w: 28 },
+];
+
+// Grey like the reference: middle-finger columns darker, home row green.
+const keyFill = ({ label }) => {
+  const finger = FINGER_BY_KEY[label];
+  const isMiddle = finger === 'Left middle' || finger === 'Right middle';
+  if (HOME_KEYS.has(label)) return isMiddle ? '#6ee7a0' : '#a7f3c0';
+  return isMiddle ? '#d1d5db' : '#f3f4f6';
+};
+
+/* ---- Hands ---- */
+const mirrorX = (x) => MIRROR - x;
+
+const LEFT_FINGERS = [
+  { name: 'Left pinky', base: [22, 112], tipX: 34, width: 15 },
+  { name: 'Left ring', base: [45, 105], tipX: 54, width: 16 },
+  { name: 'Left middle', base: [69, 101], tipX: 74, width: 16 },
+  { name: 'Left index', base: [92, 105], tipX: 94, width: 16 },
+].map((f) => ({ name: f.name, base: f.base, rest: [f.tipX, HOME_Y - 7], width: f.width }));
+
+const RIGHT_FINGERS = LEFT_FINGERS.map((f) => ({
+  ...f,
+  name: f.name.replace('Left', 'Right'),
+  base: [mirrorX(f.base[0]), f.base[1]],
+  rest: [mirrorX(f.rest[0]), f.rest[1]],
+}));
+
+const LEFT_THUMB = { name: 'Thumbs', base: [94, 140], rest: [112, 111], width: 17, spaceTarget: [108, 103] };
+const RIGHT_THUMB = {
+  name: 'Thumbs',
+  base: [mirrorX(LEFT_THUMB.base[0]), LEFT_THUMB.base[1]],
+  rest: [mirrorX(LEFT_THUMB.rest[0]), LEFT_THUMB.rest[1]],
+  width: LEFT_THUMB.width,
+  spaceTarget: [mirrorX(LEFT_THUMB.spaceTarget[0]), LEFT_THUMB.spaceTarget[1]],
+};
+
+const ALL_FINGERS = [...LEFT_FINGERS, LEFT_THUMB, RIGHT_THUMB, ...RIGHT_FINGERS];
+
+// Closed capsule from the finger base to the fingertip.
+const fingerPath = ([bx, by], [tx, ty], width) => {
+  const r = width / 2;
+  const dx = tx - bx;
+  const dy = ty - by;
+  const len = Math.hypot(dx, dy) || 1;
+  const nx = -dy / len;
+  const ny = dx / len;
+  const p = (x, y) => `${x.toFixed(2)} ${y.toFixed(2)}`;
+  return [
+    `M${p(bx - nx * r, by - ny * r)}`,
+    `L${p(tx - nx * r, ty - ny * r)}`,
+    `A${r} ${r} 0 0 1 ${p(tx + nx * r, ty + ny * r)}`,
+    `L${p(bx + nx * r, by + ny * r)}`,
+    `A${r} ${r} 0 0 1 ${p(bx - nx * r, by - ny * r)}`,
+    'Z',
+  ].join(' ');
+};
+
+const HAND_STROKE = '#0f172a';
+const HAND_FILL = '#ffffff';
 
 const HandsOnKeyboardGuide = ({ character }) => {
   const activeKey = getActiveKey(character);
-  const target = KEY_X[activeKey] || KEY_X.Space;
   const activeFinger = FINGER_BY_KEY[character] || FINGER_BY_KEY[activeKey] || '';
 
+  // Draw the active finger last so it sits on top.
+  const orderedFingers = [...ALL_FINGERS].sort(
+    (a, b) => Number(a.name === activeFinger) - Number(b.name === activeFinger)
+  );
+
   return (
-    <section className="mt-6 rounded-lg border border-border bg-muted/20 p-4" aria-label="Transparent hands on keyboard finger guide">
+    <section className="mt-6 rounded-lg border border-border bg-muted/20 p-4" aria-label="Hands on keyboard finger guide">
       <div className="mb-3">
         <h4 className="font-medium text-foreground">Finger guide</h4>
         <p className="mt-1 text-sm text-muted-foreground">
@@ -74,60 +140,103 @@ const HandsOnKeyboardGuide = ({ character }) => {
           {activeFinger && <> · Use <strong className="text-foreground">{activeFinger}</strong></>}
         </p>
       </div>
-      <div className="mx-auto max-w-xl">
-        <svg viewBox="0 0 218 188" className="w-full" role="img" aria-label={`${activeFinger || 'Hands'} hovering over keyboard${activeKey ? ` and reaching toward ${activeKey}` : ''}`}>
-          <rect x="1" y="1" width="216" height="186" rx="10" fill="#cbd5e1" fillOpacity="0.16" stroke="#94a3b8" strokeOpacity="0.3" />
-          <text x="109" y="10" textAnchor="middle" fontSize="5" fill="#475569">KEYBOARD · TRANSPARENT HAND POSITION GUIDE</text>
 
-          {/* Keyboard keycaps */}
-          {KEY_ROWS.map((row, rowIndex) => row.map(([label, x]) => {
-            const y = KEY_Y[rowIndex];
-            const isActive = activeKey === label;
+      <div className="mx-auto max-w-2xl">
+        <svg
+          viewBox="0 0 290 200"
+          className="w-full"
+          role="img"
+          aria-label={`${activeFinger || 'Hands'} over the keyboard${activeKey ? `, reaching for ${activeKey}` : ''}`}
+        >
+          {/* Keycaps */}
+          {KEYS.map((key) => {
+            const isActive = activeKey === key.label;
+            const shifted = SHIFT_OF[key.label];
             return (
-              <g key={`${rowIndex}-${label}`}>
-                <rect x={x - 5.5} y={y - 6.5} width="11" height="13" rx="2" fill={isActive ? '#bfdbfe' : '#f8fafc'} fillOpacity={isActive ? 0.95 : 0.78} stroke={isActive ? '#2563eb' : '#475569'} strokeWidth={isActive ? 1.2 : 0.55} />
-                <text x={x} y={y + 1.8} textAnchor="middle" fontSize="5.5" fontWeight={isActive ? '700' : '400'} fill="#0f172a">{label.toUpperCase()}</text>
+              <g key={key.label}>
+                <rect
+                  x={key.cx - KEY_W / 2}
+                  y={key.cy - KEY_H / 2}
+                  width={KEY_W}
+                  height={KEY_H}
+                  rx="3"
+                  fill={isActive ? '#93c5fd' : keyFill(key)}
+                  stroke={isActive ? '#2563eb' : '#6b7280'}
+                  strokeWidth={isActive ? 1.4 : 0.6}
+                />
+                {shifted ? (
+                  <>
+                    <text x={key.cx} y={key.cy - 1.5} textAnchor="middle" fontSize="6" fill="#0f172a">{shifted}</text>
+                    <text x={key.cx} y={key.cy + 6.5} textAnchor="middle" fontSize="6.5" fontWeight={isActive ? '700' : '400'} fill="#0f172a">{key.label}</text>
+                  </>
+                ) : (
+                  <text x={key.cx} y={key.cy + 2.8} textAnchor="middle" fontSize="8" fontWeight={isActive ? '700' : '400'} fill="#0f172a">{key.label.toUpperCase()}</text>
+                )}
               </g>
             );
-          }))}
-          <rect x="77" y="102" width="64" height="12" rx="3" fill={activeKey === 'Space' ? '#bfdbfe' : '#f8fafc'} fillOpacity="0.82" stroke={activeKey === 'Space' ? '#2563eb' : '#475569'} strokeWidth="0.65" />
-          <text x="109" y="110" textAnchor="middle" fontSize="5" fill="#0f172a">SPACE</text>
+          })}
 
-          {/* Semi-transparent palms behind the keys, like hands resting over a keyboard. */}
-          <path d="M4 175 Q6 148 11 133 L14 124 Q17 119 20 127 L27 147 L31 119 Q33 112 37 119 L45 145 L49 113 Q51 107 55 114 L62 146 L67 121 Q70 116 73 123 L80 153 Q86 146 92 147 L99 158 L98 178 Q84 184 63 184 L22 184 Q9 182 4 175Z" fill="#f8fafc" fillOpacity="0.35" stroke="#334155" strokeOpacity="0.68" strokeWidth="1" />
-          <path d="M214 175 Q212 148 207 133 L204 124 Q201 119 198 127 L191 147 L187 119 Q185 112 181 119 L173 145 L169 113 Q167 107 163 114 L156 146 L151 121 Q148 116 145 123 L138 153 Q132 146 126 147 L119 158 L120 178 Q134 184 155 184 L196 184 Q209 182 214 175Z" fill="#f8fafc" fillOpacity="0.35" stroke="#334155" strokeOpacity="0.68" strokeWidth="1" />
+          {/* Bottom row: modifiers + space bar */}
+          {MODIFIERS.map((mod, i) => (
+            <g key={`${mod.label}-${i}`}>
+              <rect x={mod.x} y={SPACE_BAR.y} width={mod.w} height={SPACE_BAR.h} rx="3" fill="#f9fafb" stroke="#d1d5db" strokeWidth="0.6" />
+              <text x={mod.x + mod.w / 2} y={SPACE_BAR.y + 12} textAnchor="middle" fontSize="6" fill="#9ca3af">{mod.label}</text>
+            </g>
+          ))}
+          <rect
+            x={SPACE_BAR.x}
+            y={SPACE_BAR.y}
+            width={SPACE_BAR.w}
+            height={SPACE_BAR.h}
+            rx="3"
+            fill={activeKey === 'Space' ? '#93c5fd' : '#d1d5db'}
+            stroke={activeKey === 'Space' ? '#2563eb' : '#6b7280'}
+            strokeWidth={activeKey === 'Space' ? 1.4 : 0.6}
+          />
 
-          {/* Fingers hover over the keyboard. The active finger repeatedly reaches the target key and returns. */}
-          {FINGERS.map((finger, index) => {
-            const isActive = finger.name === activeFinger && Boolean(character);
-            const dx = isActive ? target[0] - finger.x : 0;
-            const dy = isActive ? target[1] - finger.y : 0;
-            const color = isActive ? (FINGER_COLORS[finger.name] || '#3b82f6') : '#ffffff';
+          {/* Fingers only: the active finger's tip reaches for the key and returns. */}
+          {orderedFingers.map((finger, index) => {
+            const isActive = Boolean(character) && finger.name === activeFinger;
+            const target = activeKey === 'Space' && finger.spaceTarget ? finger.spaceTarget : KEY_POS[activeKey];
+            const restD = fingerPath(finger.base, finger.rest, finger.width);
+            const reachD = isActive && target ? fingerPath(finger.base, target, finger.width) : null;
+            const color = FINGER_COLORS[finger.name] || '#3b82f6';
+
             return (
-              <g key={`${finger.name}-${index}`}>
-                <g>
-                  {isActive && (
-                    <animateTransform
-                      attributeName="transform"
-                      type="translate"
-                      values={`0 0; ${dx} ${dy}; 0 0`}
-                      keyTimes="0;0.45;1"
-                      dur="0.9s"
-                      repeatCount="indefinite"
-                    />
-                  )}
-                  <rect x={finger.x - 4.5} y={finger.y} width="9" height={finger.length} rx="4.5" fill={color} fillOpacity={isActive ? 0.82 : 0.42} stroke={isActive ? '#1d4ed8' : '#334155'} strokeOpacity={isActive ? 0.95 : 0.58} strokeWidth={isActive ? 1.3 : 0.75} />
-                  <ellipse cx={finger.x} cy={finger.y + 3} rx="3.5" ry="2.7" fill={isActive ? '#fde047' : '#e2e8f0'} fillOpacity={isActive ? 0.95 : 0.55} stroke="#334155" strokeOpacity="0.65" strokeWidth="0.55" />
-                </g>
-              </g>
+              <path
+                key={`${finger.name}-${index}-${reachD ? activeKey : 'idle'}`}
+                d={restD}
+                fill={isActive ? color : HAND_FILL}
+                fillOpacity={isActive ? 0.55 : 0.3}
+                stroke={isActive ? '#1d4ed8' : HAND_STROKE}
+                strokeWidth={isActive ? 1.3 : 0.9}
+                strokeLinejoin="round"
+              >
+                {reachD && (
+                  <animate
+                    attributeName="d"
+                    values={`${restD};${reachD};${restD}`}
+                    keyTimes="0;0.45;1"
+                    dur="0.9s"
+                    repeatCount="indefinite"
+                  />
+                )}
+              </path>
             );
           })}
         </svg>
       </div>
-      <p className="mt-2 text-center text-xs text-muted-foreground">Hands hover transparently over the keys; the recommended finger reaches for the next letter.</p>
+
+      <p className="mt-2 text-center text-xs text-muted-foreground">
+        Green keys are the home row. The highlighted finger reaches for the next key and returns.
+      </p>
     </section>
   );
 };
+
+/* ------------------------------------------------------------------ */
+/*  Typing area (unchanged)                                            */
+/* ------------------------------------------------------------------ */
 
 const TypingArea = ({ testText, isTestActive, testCompleted = false, onKeystroke, onTestComplete, className = '' }) => {
   const [userInput, setUserInput] = useState('');
