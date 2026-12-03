@@ -8,367 +8,156 @@ import LiveMetrics from './components/LiveMetrics';
 import SettingsPanel from './components/SettingsPanel';
 import TestControls from './components/TestControls';
 import Icon from '../../components/AppIcon';
+import { calculateTypingMetrics, calculateConsistency } from '../../utils/typingMetrics';
 
 const TypingTestInterface = () => {
   const navigate = useNavigate();
-  
-  // Test configuration state
   const [duration, setDuration] = useState(60);
   const [difficulty, setDifficulty] = useState('medium');
   const [category, setCategory] = useState('general');
-  
-  // Test state
   const [isTestActive, setIsTestActive] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
   const [testCompleted, setTestCompleted] = useState(false);
   const [timeRemaining, setTimeRemaining] = useState(60);
-  
-  // Performance metrics
-  const [wpm, setWpm] = useState(0);
+  const [grossWpm, setGrossWpm] = useState(0);
+  const [netWpm, setNetWpm] = useState(0);
   const [accuracy, setAccuracy] = useState(100);
-  const [wordsTyped, setWordsTyped] = useState(0);
-  const [totalKeystrokes, setTotalKeystrokes] = useState(0);
+  const [charactersTyped, setCharactersTyped] = useState(0);
   const [correctKeystrokes, setCorrectKeystrokes] = useState(0);
-  
-  // UI state
+  const [incorrectKeystrokes, setIncorrectKeystrokes] = useState(0);
+  const [backspaces, setBackspaces] = useState(0);
+  const [consistency, setConsistency] = useState(100);
+  const [wpmSamples, setWpmSamples] = useState([]);
+  const [commonErrors, setCommonErrors] = useState({});
+  const [missedCharacters, setMissedCharacters] = useState([]);
   const [isSettingsCollapsed, setIsSettingsCollapsed] = useState(true);
-  const [settings, setSettings] = useState({
-    fontSize: 'medium',
-    theme: 'light',
-    soundEffects: true,
-    showKeyboard: false,
-    highlightErrors: true,
-    showProgress: true,
-    autoRestart: false
-  });
+  const [settings, setSettings] = useState({ fontSize: 'medium', theme: 'light', soundEffects: true, showKeyboard: false, highlightErrors: true, showProgress: true, autoRestart: false });
 
-  // Mock test texts based on category and difficulty
-  const getTestText = useCallback(() => {
-    const texts = {
-      general: {
-        easy: "The quick brown fox jumps over the lazy dog. This is a simple sentence for typing practice. Every word should be typed carefully and accurately.",
-        medium: "Technology has revolutionized the way we communicate, work, and live our daily lives. From smartphones to artificial intelligence, innovation continues to shape our future in remarkable ways.",
-        hard: "The implementation of quantum computing algorithms requires sophisticated mathematical frameworks, including complex eigenvalue decompositions and tensor product operations across multi-dimensional Hilbert spaces."
-      },
-      programming: {
-        easy: "function hello() { console.log('Hello World'); } let x = 10; if (x > 5) { return true; }",
-        medium: "const fetchData = async (url) => { try { const response = await fetch(url); return response.json(); } catch (error) { console.error('Error:', error); } };",
-        hard: "class BinarySearchTree<T> { private root: TreeNode<T> | null = null; insert(value: T): void { this.root = this.insertNode(this.root, value); } }"
-      },
-      literature: {
-        easy: "It was the best of times, it was the worst of times. The sun shone brightly on the peaceful meadow where children played happily.",
-        medium: "In the midst of winter, I found there was, within me, an invincible summer. And that makes me happy. For it says that no matter how hard the world pushes against me, within me, there's something stronger.",
-        hard: "The apparition of these faces in the crowd; petals on a wet, black bough. This juxtaposition of urban imagery with natural metaphor exemplifies the modernist movement's attempt to find beauty in industrial landscapes."
-      },
-      business: {
-        easy: "Dear valued customer, we appreciate your business and look forward to serving you again. Please contact us if you have any questions or concerns.",
-        medium: "Our quarterly revenue increased by 15% compared to the previous period, driven by strong performance in our digital transformation initiatives and strategic partnerships with key industry leaders.",
-        hard: "The comprehensive due diligence process revealed significant synergistic opportunities in operational efficiency, market penetration, and technological integration that could potentially generate substantial shareholder value."
-      },
-      quotes: {
-        easy: "Be yourself; everyone else is already taken. The only way to do great work is to love what you do.",
-        medium: "Success is not final, failure is not fatal: it is the courage to continue that counts. Innovation distinguishes between a leader and a follower.",
-        hard: "The pessimist sees difficulty in every opportunity. The optimist sees opportunity in every difficulty. Courage is not the absence of fear, but action in spite of it."
-      },
-      news: {
-        easy: "Local weather forecast shows sunny skies and mild temperatures for the weekend. Traffic conditions remain normal on major highways.",
-        medium: "Scientists have discovered a new species of marine life in the deep ocean, highlighting the importance of continued research and conservation efforts in unexplored ecosystems.",
-        hard: "The Federal Reserve's monetary policy decisions continue to influence global financial markets, with implications for inflation rates, employment statistics, and international trade relationships."
-      }
-    };
-    
-    return texts?.[category]?.[difficulty] || texts?.general?.medium;
-  }, [category, difficulty]);
+  const texts = {
+    general: {
+      easy: 'The quick brown fox jumps over the lazy dog. This is a simple sentence for typing practice.',
+      medium: 'Technology has revolutionized the way we communicate, work, and live our daily lives. From smartphones to artificial intelligence, innovation continues to shape our future.',
+      hard: 'The implementation of sophisticated algorithms requires careful analysis of asymptotic complexity, architectural tradeoffs, and reproducible experimental methodology.'
+    },
+    programming: {
+      easy: 'function hello() { console.log("Hello World"); } let x = 10;',
+      medium: 'const fetchData = async (url) => { try { const response = await fetch(url); return response.json(); } catch (error) { console.error(error); } };',
+      hard: 'class BinarySearchTree<T> { private root: TreeNode<T> | null = null; insert(value: T): void { this.root = this.insertNode(this.root, value); } }'
+    }
+  };
+  const testText = (texts[category] || texts.general)[difficulty] || texts.general.medium;
 
-  // Timer effect
   useEffect(() => {
     if (!isTestActive || isPaused || timeRemaining <= 0) return;
-
     const timer = setInterval(() => {
-      setTimeRemaining(prev => {
-        if (prev <= 1) {
-          handleTestComplete();
+      setTimeRemaining((previous) => {
+        if (previous <= 1) {
+          window.clearInterval(timer);
+          setTimeout(() => completeTest(), 0);
           return 0;
         }
-        return prev - 1;
+        return previous - 1;
       });
     }, 1000);
-
-    return () => clearInterval(timer);
+    return () => window.clearInterval(timer);
   }, [isTestActive, isPaused, timeRemaining]);
 
-  // Calculate WPM
   useEffect(() => {
-    if (isTestActive && !isPaused) {
-      const timeElapsed = (duration - timeRemaining) / 60;
-      if (timeElapsed > 0) {
-        const calculatedWpm = Math.round(wordsTyped / timeElapsed);
-        setWpm(calculatedWpm);
-      }
-    }
-  }, [duration, timeRemaining, wordsTyped, isTestActive, isPaused]);
+    if (!isTestActive || isPaused) return;
+    const elapsedSeconds = duration - timeRemaining;
+    if (elapsedSeconds <= 0) return;
+    const metrics = calculateTypingMetrics({ charactersTyped, errors: incorrectKeystrokes, elapsedSeconds, targetWpm: 60 });
+    setGrossWpm(metrics.grossWpm);
+    setNetWpm(metrics.netWpm);
+    setAccuracy(metrics.accuracy);
+    setWpmSamples((samples) => [...samples.slice(-29), metrics.netWpm]);
+  }, [duration, timeRemaining, charactersTyped, incorrectKeystrokes, isTestActive, isPaused]);
 
-  // Calculate accuracy
   useEffect(() => {
-    if (totalKeystrokes > 0) {
-      const calculatedAccuracy = Math.round((correctKeystrokes / totalKeystrokes) * 100);
-      setAccuracy(calculatedAccuracy);
-    }
-  }, [totalKeystrokes, correctKeystrokes]);
-
-  // Test control handlers
-  const handleStartTest = () => {
-    setIsTestActive(true);
-    setIsPaused(false);
-    setTestCompleted(false);
-    setTimeRemaining(duration);
-    resetMetrics();
-    setIsSettingsCollapsed(true);
-  };
-
-  const handlePauseTest = () => {
-    setIsPaused(true);
-  };
-
-  const handleResumeTest = () => {
-    setIsPaused(false);
-  };
-
-  const handleStopTest = () => {
-    setIsTestActive(false);
-    setIsPaused(false);
-    setTestCompleted(false);
-    resetMetrics();
-  };
-
-  const handleRestartTest = () => {
-    setIsTestActive(false);
-    setIsPaused(false);
-    setTestCompleted(false);
-    setTimeRemaining(duration);
-    resetMetrics();
-  };
-
-  const handleTestComplete = () => {
-    setIsTestActive(false);
-    setIsPaused(false);
-    setTestCompleted(true);
-    
-    // Save test results to localStorage
-    const testResult = {
-      id: Date.now(),
-      date: new Date()?.toISOString(),
-      duration,
-      difficulty,
-      category,
-      wpm,
-      accuracy,
-      wordsTyped,
-      totalKeystrokes,
-      correctKeystrokes,
-      timeCompleted: duration - timeRemaining
-    };
-    
-    const existingResults = JSON.parse(localStorage.getItem('typingTestResults') || '[]');
-    existingResults?.push(testResult);
-    localStorage.setItem('typingTestResults', JSON.stringify(existingResults));
-
-    if (settings?.autoRestart) {
-      setTimeout(() => {
-        handleRestartTest();
-        handleStartTest();
-      }, 3000);
-    }
-  };
-
-  const handleViewResults = () => {
-    navigate('/test-results');
-  };
+    setConsistency(calculateConsistency(wpmSamples));
+  }, [wpmSamples]);
 
   const resetMetrics = () => {
-    setWpm(0);
-    setAccuracy(100);
-    setWordsTyped(0);
-    setTotalKeystrokes(0);
-    setCorrectKeystrokes(0);
+    setGrossWpm(0); setNetWpm(0); setAccuracy(100); setCharactersTyped(0);
+    setCorrectKeystrokes(0); setIncorrectKeystrokes(0); setBackspaces(0);
+    setConsistency(100); setWpmSamples([]); setCommonErrors({}); setMissedCharacters([]);
   };
 
-  // Keystroke handler
-  const handleKeystroke = useCallback((char, wordIndex, charIndex) => {
-    setTotalKeystrokes(prev => prev + 1);
-    
-    // Simple accuracy calculation (in real implementation, this would be more sophisticated)
-    if (Math.random() > 0.15) { // Simulate 85% accuracy
-      setCorrectKeystrokes(prev => prev + 1);
-    }
-    
-    // Update words typed (simplified)
-    if (char === ' ') {
-      setWordsTyped(prev => prev + 1);
+  const handleStartTest = () => {
+    setIsTestActive(true); setIsPaused(false); setTestCompleted(false);
+    setTimeRemaining(duration); resetMetrics(); setIsSettingsCollapsed(true);
+  };
+  const handlePauseTest = () => setIsPaused(true);
+  const handleResumeTest = () => setIsPaused(false);
+  const handleStopTest = () => { setIsTestActive(false); setIsPaused(false); setTestCompleted(false); resetMetrics(); };
+  const handleRestartTest = () => { setIsTestActive(false); setIsPaused(false); setTestCompleted(false); setTimeRemaining(duration); resetMetrics(); };
+
+  const handleKeystroke = useCallback((event) => {
+    setCharactersTyped((value) => value + 1);
+    if (event.isCorrect) {
+      setCorrectKeystrokes((value) => value + 1);
+    } else {
+      setIncorrectKeystrokes((value) => value + 1);
+      setCommonErrors((previous) => ({
+        ...previous,
+        [event.expectedChar || 'missing']: (previous[event.expectedChar || 'missing'] || 0) + 1,
+      }));
+      setMissedCharacters((previous) => [...previous, { intended: event.expectedChar, typed: event.char }]);
     }
   }, []);
 
-  // Settings handlers
-  const handleSettingsToggle = () => {
-    setIsSettingsCollapsed(!isSettingsCollapsed);
-  };
+  const completeTest = useCallback(() => {
+    if (testCompleted) return;
+    const elapsedSeconds = Math.max(1, duration - timeRemaining);
+    const metrics = calculateTypingMetrics({ charactersTyped, errors: incorrectKeystrokes, elapsedSeconds, targetWpm: 60, consistencyBonus: 0 });
+    setIsTestActive(false); setIsPaused(false); setTestCompleted(true);
 
-  const handleSettingsChange = (newSettings) => {
-    setSettings(newSettings);
-    localStorage.setItem('typingTestSettings', JSON.stringify(newSettings));
-  };
+    const commonErrorList = Object.entries(commonErrors).map(([character, errors]) => ({ character, errors, frequency: charactersTyped ? (errors / charactersTyped) * 100 : 0 })).sort((a, b) => b.errors - a.errors);
+    const missedMap = missedCharacters.reduce((map, item) => {
+      const key = `${item.intended}→${item.typed}`;
+      map[key] = (map[key] || 0) + 1;
+      return map;
+    }, {});
+    const missedList = Object.entries(missedMap).map(([pair, count]) => ({ intended: pair.split('→')[0], typed: pair.split('→')[1], count })).slice(0, 8);
 
-  // Load settings on mount
+    const result = {
+      id: Date.now(), date: new Date().toISOString(), duration, difficulty, category,
+      grossWpm: metrics.grossWpm, wpm: metrics.netWpm, netWpm: metrics.netWpm,
+      accuracy: metrics.accuracy, speedScore: metrics.speedScore, finalScore: metrics.finalScore,
+      grade: metrics.grade, consistency,
+      wordsTyped: Math.round(charactersTyped / 5), charactersTyped,
+      totalKeystrokes: charactersTyped, correctKeystrokes, incorrectKeystrokes,
+      backspaces, commonErrors: commonErrorList, missedCharacters: missedList,
+      testDuration: Math.max(duration / 60, elapsedSeconds / 60), testType: category,
+      isPersonalBest: false,
+    };
+
+    const saved = JSON.parse(localStorage.getItem('typingTestResults') || '[]');
+    saved.push(result); localStorage.setItem('typingTestResults', JSON.stringify(saved));
+    localStorage.setItem('currentTestResults', JSON.stringify(result));
+  }, [testCompleted, duration, timeRemaining, charactersTyped, incorrectKeystrokes, correctKeystrokes, backspaces, consistency, commonErrors, missedCharacters, category, difficulty]);
+
   useEffect(() => {
-    const savedSettings = localStorage.getItem('typingTestSettings');
-    if (savedSettings) {
-      setSettings(JSON.parse(savedSettings));
-    }
+    const saved = localStorage.getItem('typingTestSettings');
+    if (saved) setSettings(JSON.parse(saved));
   }, []);
+
+  const handleViewResults = () => navigate('/test-results');
 
   return (
     <div className="min-h-screen bg-background">
       <NavigationBar />
-      {/* Test Progress Overlay */}
-      <TestProgressOverlay
-        isActive={isTestActive && !isPaused}
-        testDuration={duration}
-        onTestComplete={handleTestComplete}
-      />
-      <div className="pt-16">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-          {/* Page Header */}
-          <div className="mb-8">
-            <div className="flex items-center justify-between">
-              <div>
-                <h1 className="text-3xl font-heading font-bold text-foreground">
-                  Typing Test Interface
-                </h1>
-                <p className="text-muted-foreground mt-2">
-                  Test your typing speed and accuracy with real-time feedback
-                </p>
-              </div>
-              
-              <div className="flex items-center space-x-2">
-                <Icon name="Keyboard" size={24} className="text-primary" />
-                <span className="text-sm text-muted-foreground">
-                  {new Date()?.toLocaleDateString()}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {/* Test Customization */}
-          {!isTestActive && !testCompleted && (
-            <TestCustomization
-              duration={duration}
-              setDuration={setDuration}
-              difficulty={difficulty}
-              setDifficulty={setDifficulty}
-              category={category}
-              setCategory={setCategory}
-              onStartTest={handleStartTest}
-              isTestActive={isTestActive}
-              className="mb-6"
-            />
-          )}
-
-          {/* Test Controls */}
-          <TestControls
-            isTestActive={isTestActive}
-            isPaused={isPaused}
-            onStart={handleStartTest}
-            onPause={handlePauseTest}
-            onResume={handleResumeTest}
-            onRestart={handleRestartTest}
-            onStop={handleStopTest}
-            onViewResults={handleViewResults}
-            testCompleted={testCompleted}
-            className="mb-6"
-          />
-
-          {/* Main Test Area */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
-            {/* Typing Area */}
-            <div className="lg:col-span-2">
-              <TypingArea
-                testText={getTestText()}
-                isTestActive={isTestActive && !isPaused}
-                onKeystroke={handleKeystroke}
-                onTestComplete={handleTestComplete}
-              />
-            </div>
-
-            {/* Live Metrics */}
-            <div>
-              <LiveMetrics
-                wpm={wpm}
-                accuracy={accuracy}
-                timeRemaining={timeRemaining}
-                wordsTyped={wordsTyped}
-                totalKeystrokes={totalKeystrokes}
-                correctKeystrokes={correctKeystrokes}
-              />
-            </div>
-          </div>
-
-          {/* Settings Panel */}
-          <SettingsPanel
-            isCollapsed={isSettingsCollapsed}
-            onToggle={handleSettingsToggle}
-            settings={settings}
-            onSettingsChange={handleSettingsChange}
-          />
-
-          {/* Test Completion Message */}
-          {testCompleted && (
-            <div className="mt-6 bg-success/10 border border-success/20 rounded-lg p-6">
-              <div className="flex items-center space-x-3">
-                <Icon name="CheckCircle" size={24} className="text-success" />
-                <div>
-                  <h3 className="text-lg font-heading font-semibold text-success">
-                    Test Completed!
-                  </h3>
-                  <p className="text-success/80 mt-1">
-                    Great job! You achieved {wpm} WPM with {accuracy}% accuracy.
-                  </p>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Pause Overlay */}
-          {isPaused && (
-            <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-200">
-              <div className="bg-card border border-border rounded-lg p-8 text-center max-w-md">
-                <Icon name="Pause" size={48} className="text-warning mx-auto mb-4" />
-                <h3 className="text-xl font-heading font-semibold text-foreground mb-2">
-                  Test Paused
-                </h3>
-                <p className="text-muted-foreground mb-6">
-                  Click resume to continue your typing test
-                </p>
-                <div className="flex space-x-3 justify-center">
-                  <button
-                    onClick={handleResumeTest}
-                    className="px-6 py-2 bg-primary text-primary-foreground rounded-md hover:bg-primary/90 transition-colors duration-200"
-                  >
-                    Resume Test
-                  </button>
-                  <button
-                    onClick={handleStopTest}
-                    className="px-6 py-2 bg-muted text-muted-foreground rounded-md hover:bg-muted/80 transition-colors duration-200"
-                  >
-                    End Test
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
+      <TestProgressOverlay isActive={isTestActive && !isPaused} testDuration={duration} onTestComplete={completeTest} />
+      <div className="pt-16"><div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <div className="mb-8"><div className="flex items-center justify-between"><div><h1 className="text-3xl font-heading font-bold text-foreground">Typing Test Interface</h1><p className="text-muted-foreground mt-2">Test your typing speed and accuracy with real-time feedback</p></div><div className="flex items-center space-x-2"><Icon name="Keyboard" size={24} className="text-primary" /><span className="text-sm text-muted-foreground">{new Date().toLocaleDateDateString()}</span></div></div></div>
+        {!isTestActive && !testCompleted && <TestCustomization duration={duration} setDuration={setDuration} difficulty={difficulty} setDifficulty={setDifficulty} category={category} setCategory={setCategory} onStartTest={handleStartTest} isTestActive={isTestActive} className="mb-6" />}
+        <TestControls isTestActive={isTestActive} isPaused={isPaused} onStart={handleStartTest} onPause={handlePauseTest} onResume={handleResumeTest} onRestart={handleRestartTest} onStop={handleStopTest} onViewResults={handleViewResults} testCompleted={testCompleted} className="mb-6" />
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6"><div className="lg:col-span-2"><TypingArea testText={testText} isTestActive={isTestActive && !isPaused} onKeystroke={handleKeystroke} onTestComplete={completeTest} /></div><div><LiveMetrics wpm={netWpm} accuracy={accuracy} timeRemaining={timeRemaining} wordsTyped={Math.round(charactersTyped / 5)} totalKeystrokes={charactersTyped} correctKeystrokes={correctKeystrokes} /></div></div>
+        <SettingsPanel isCollapsed={isSettingsCollapsed} onToggle={() => setIsSettingsCollapsed((value) => !value)} settings={settings} onSettingsChange={(value) => { setSettings(value); localStorage.setItem('typingTestSettings', JSON.stringify(value)); }} />
+        {testCompleted && <div className="mt-6 bg-success/10 border border-success/20 rounded-lg p-6"><div className="flex items-center space-x-3"><Icon name="CheckCircle" size={24} className="text-success" /><div><h3 className="text-lg font-heading font-semibold text-success">Test Completed!</h3><p className="text-success/80 mt-1">Gross {grossWpm} WPM • Net {netWpm} WPM • {accuracy}% accuracy • Consistency {consistency}%.</p></div></div></div>}
+        {isPaused && <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-200"><div className="bg-card border border-border rounded-lg p-8 text-center max-w-md"><Icon name="Pause" size={48} className="text-warning mx-auto mb-4" /><h3 className="text-xl font-heading font-semibold text-foreground mb-2">Test Paused</h3><p className="text-muted-foreground mb-6">Click resume to continue your typing test</p><div className="flex space-x-3 justify-center"><button onClick={handleResumeTest} className="px-6 py-2 bg-primary text-primary-foreground rounded-md">Resume</button><button onClick={handleStopTest} className="px-6 py-2 bg-muted text-muted-foreground rounded-md">End Test</button></div></div></div>}
+      </div></div>
     </div>
   );
 };
-
 export default TypingTestInterface;
