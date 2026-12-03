@@ -1,83 +1,75 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Icon from '../../../components/AppIcon';
 
 const TypingArea = ({ testText, isTestActive, onKeystroke, onTestComplete, className = '' }) => {
   const [userInput, setUserInput] = useState('');
-  const [typedCharacters, setTypedCharacters] = useState([]);
-  const [wordIndex, setWordIndex] = useState(0);
-  const [errors, setErrors] = useState([]);
   const [backspaces, setBackspaces] = useState(0);
   const textareaRef = useRef(null);
+  const completionSent = useRef(false);
   const words = testText.split(' ');
+  const completedWords = userInput.trimEnd().split(' ').length;
+  const currentWord = userInput.length === 0 ? 0 : Math.min(userInput.split(' ').length - 1, words.length - 1);
 
   useEffect(() => {
-    if (isTestActive) textareaRef.current?.focus();
+    if (isTestActive) {
+      completionSent.current = false;
+      textareaRef.current?.focus();
+    }
   }, [isTestActive]);
 
   useEffect(() => {
     if (!isTestActive) {
       setUserInput('');
-      setTypedCharacters([]);
-      setWordIndex(0);
-      setErrors([]);
       setBackspaces(0);
+      completionSent.current = false;
     }
   }, [isTestActive]);
 
   const handleInputChange = useCallback((event) => {
-    if (!isTestActive) return;
+    if (!isTestActive || completionSent.current) return;
 
     const nextValue = event.target.value;
-    const previousLength = userInput.length;
-    let nextErrors = errors;
+    const previousValue = userInput;
+    const removedCharacters = Math.max(0, previousValue.length - nextValue.length);
+    if (removedCharacters) setBackspaces((count) => count + removedCharacters);
 
-    if (nextValue.length < previousLength) {
-      setBackspaces((value) => value + 1);
+    // Count only newly entered characters; deleted characters are tracked separately.
+    let commonPrefixLength = 0;
+    while (
+      commonPrefixLength < previousValue.length &&
+      commonPrefixLength < nextValue.length &&
+      previousValue[commonPrefixLength] === nextValue[commonPrefixLength]
+    ) {
+      commonPrefixLength += 1;
     }
 
-    if (nextValue.length >= previousLength) {
-      const start = previousLength;
-      const added = nextValue.slice(start);
-      added.split('').forEach((typedChar, offset) => {
-        const absoluteIndex = start + offset;
-        const expectedWord = words[wordIndex] || '';
-        const expectedChar = expectedWord[absoluteIndex];
-        const isCorrect = typedChar === expectedChar;
-
-        onKeystroke?.({
-          char: typedChar,
-          expectedChar,
-          isCorrect,
-          wordIndex,
-          charIndex: absoluteIndex,
-          backspaceUsed: false,
-        });
-
-        if (!isCorrect) {
-          nextErrors = [...nextErrors, { intended: expectedChar, typed: typedChar, wordIndex, charIndex: absoluteIndex }];
-        }
+    let addedErrors = 0;
+    for (let index = commonPrefixLength; index < nextValue.length; index += 1) {
+      const typedChar = nextValue[index];
+      const expectedChar = testText[index];
+      const isCorrect = typedChar === expectedChar;
+      if (!isCorrect) addedErrors += 1;
+      onKeystroke?.({
+        char: typedChar,
+        expectedChar,
+        isCorrect,
+        charIndex: index,
+        backspaceUsed: false,
       });
     }
 
-    setErrors(nextErrors);
-    setTypedCharacters(nextValue.split(''));
     setUserInput(nextValue);
 
-    if (nextValue.endsWith(' ')) {
-      if (wordIndex + 1 >= words.length) {
-        onTestComplete?.({ backspaces });
-        return;
-      }
-
-      setWordIndex((value) => value + 1);
-      setUserInput('');
+    // Finish as soon as the final source character (including punctuation) is entered.
+    if (nextValue.length >= testText.length && !completionSent.current) {
+      completionSent.current = true;
+      onTestComplete?.({
+        charactersTyped: nextValue.length,
+        backspaces: backspaces + removedCharacters,
+        additionalErrors: addedErrors,
+      });
     }
-  }, [isTestActive, userInput, words, wordIndex, errors, backspaces, onKeystroke, onTestComplete]);
-
-  const charAt = (wordIndexValue, charIndex) => {
-    if (wordIndexValue !== wordIndex) return '';
-    return typedCharacters[charIndex] || '';
-  };
+  }, [isTestActive, userInput, testText, backspaces, onKeystroke, onTestComplete]);
 
   return (
     <div className={`bg-card border border-border rounded-lg ${className}`}>
@@ -85,26 +77,23 @@ const TypingArea = ({ testText, isTestActive, onKeystroke, onTestComplete, class
         <h3 className="text-lg font-heading font-medium text-foreground">Typing Area</h3>
         <div className="flex items-center space-x-2 text-sm text-muted-foreground">
           <Icon name="Type" size={16} />
-          <span>Word {wordIndex + 1} of {words.length}</span>
+          <span>Word {Math.min(currentWord + 1, words.length)} of {words.length}</span>
         </div>
       </div>
 
       <div className="p-6 min-h-[300px] max-h-[400px] overflow-y-auto">
-        <div className="text-lg leading-relaxed font-data">
-          {words.map((word, index) => (
-            <span key={index} className={`inline-block mr-2 mb-1 px-1 rounded ${
-              index === wordIndex ? 'bg-primary/10 border-b-2 border-primary' :
-              index < wordIndex ? 'text-success' : 'text-muted-foreground'
-            }`}>
-              {word.split('').map((char, charIndex) => {
-                const typedChar = charAt(index, charIndex);
-                const charClass = typedChar
-                  ? typedChar === char ? 'text-success bg-success/10' : 'text-error bg-error/10'
-                  : index === wordIndex && charIndex === typedCharacters.length ? 'bg-primary text-primary-foreground animate-pulse' : '';
-                return <span key={charIndex} className={charClass}>{char}</span>;
-              })}
-            </span>
-          ))}
+        <div className="text-lg leading-relaxed font-data whitespace-pre-wrap">
+          {testText.split('').map((expectedChar, index) => {
+            const typedChar = userInput[index];
+            const isCurrent = isTestActive && index === userInput.length;
+            const className = typedChar === undefined
+              ? isCurrent ? 'bg-primary text-primary-foreground animate-pulse' : 'text-muted-foreground'
+              : typedChar === expectedChar ? 'text-success bg-success/10' : 'text-error bg-error/10';
+            return <span key={index} className={className}>{expectedChar === ' ' ? '\u00a0' : expectedChar}</span>;
+          })}
+          {userInput.length > testText.length && (
+            <span className="text-error bg-error/10">{userInput.slice(testText.length)}</span>
+          )}
         </div>
       </div>
 
@@ -113,12 +102,13 @@ const TypingArea = ({ testText, isTestActive, onKeystroke, onTestComplete, class
           ref={textareaRef}
           value={userInput}
           onChange={handleInputChange}
-          onKeyDown={(event) => { if (event.key === 'Backspace') setBackspaces((value) => value + 1); }}
           disabled={!isTestActive}
           placeholder={isTestActive ? 'Start typing...' : "Click 'Start Typing Test' to begin"}
           className="w-full h-20 p-3 border border-border rounded-md resize-none focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary disabled:bg-muted disabled:cursor-not-allowed"
           spellCheck={false}
           autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="off"
         />
         <div className="mt-3 text-sm text-muted-foreground flex items-center space-x-4">
           <span className="flex items-center space-x-1"><span className="w-3 h-3 bg-success/20 rounded" /> <span>Correct</span></span>

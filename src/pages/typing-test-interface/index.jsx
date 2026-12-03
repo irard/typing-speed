@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import NavigationBar from '../../components/ui/NavigationBar';
 import TestProgressOverlay from '../../components/ui/TestProgressOverlay';
@@ -12,6 +12,7 @@ import { calculateTypingMetrics, calculateConsistency } from '../../utils/typing
 
 const TypingTestInterface = () => {
   const navigate = useNavigate();
+  const completionRef = useRef(false);
   const [duration, setDuration] = useState(60);
   const [difficulty, setDifficulty] = useState('medium');
   const [category, setCategory] = useState('general');
@@ -47,43 +48,44 @@ const TypingTestInterface = () => {
   };
   const testText = (texts[category] || texts.general)[difficulty] || texts.general.medium;
 
-  const completeTest = useCallback(() => {
-    if (testCompleted) return;
+  const completeTest = useCallback((finalInput = {}) => {
+    if (completionRef.current) return;
+    completionRef.current = true;
+
+    const finalCharacters = finalInput.charactersTyped ?? charactersTyped;
+    const finalErrors = incorrectKeystrokes + (finalInput.additionalErrors || 0);
+    const finalBackspaces = finalInput.backspaces ?? backspaces;
     const elapsedSeconds = Math.max(1, duration - timeRemaining);
-    const metrics = calculateTypingMetrics({ charactersTyped, errors: incorrectKeystrokes, elapsedSeconds, targetWpm: 60, consistencyBonus: 0 });
+    const metrics = calculateTypingMetrics({ charactersTyped: finalCharacters, errors: finalErrors, elapsedSeconds, targetWpm: 60 });
+
+    setGrossWpm(metrics.grossWpm);
+    setNetWpm(metrics.netWpm);
+    setAccuracy(metrics.accuracy);
     setIsTestActive(false);
     setIsPaused(false);
     setTestCompleted(true);
 
     const commonErrorList = Object.entries(commonErrors)
-      .map(([character, count]) => ({ character, errors: count, frequency: charactersTyped ? (count / charactersTyped) * 100 : 0 }))
+      .map(([character, count]) => ({ character, errors: count, frequency: finalCharacters ? (count / finalCharacters) * 100 : 0 }))
       .sort((a, b) => b.errors - a.errors);
-    const missedMap = missedCharacters.reduce((map, item) => {
-      const key = `${item.intended}→${item.typed}`;
-      map[key] = (map[key] || 0) + 1;
-      return map;
-    }, {});
-    const missedList = Object.entries(missedMap)
-      .map(([pair, count]) => ({ intended: pair.split('→')[0], typed: pair.split('→')[1], count }))
-      .slice(0, 8);
-
+    const missedList = missedCharacters.slice(0, 8);
     const result = {
       id: Date.now(), date: new Date().toISOString(), duration, difficulty, category,
       grossWpm: metrics.grossWpm, wpm: metrics.netWpm, netWpm: metrics.netWpm,
       accuracy: metrics.accuracy, speedScore: metrics.speedScore, finalScore: metrics.finalScore,
       grade: metrics.grade, consistency,
-      wordsTyped: Math.round(charactersTyped / 5), charactersTyped,
-      totalKeystrokes: charactersTyped, correctKeystrokes, incorrectKeystrokes,
-      backspaces, commonErrors: commonErrorList, missedCharacters: missedList,
-      testDuration: Math.max(duration / 60, elapsedSeconds / 60), testType: category,
-      isPersonalBest: false,
+      wordsTyped: Math.round(finalCharacters / 5), charactersTyped: finalCharacters,
+      totalKeystrokes: finalCharacters, correctKeystrokes: Math.max(0, finalCharacters - finalErrors),
+      incorrectKeystrokes: finalErrors, backspaces: finalBackspaces,
+      commonErrors: commonErrorList, missedCharacters: missedList,
+      testDuration: elapsedSeconds / 60, testType: category, isPersonalBest: false,
     };
 
     const saved = JSON.parse(localStorage.getItem('typingTestResults') || '[]');
     saved.push(result);
     localStorage.setItem('typingTestResults', JSON.stringify(saved));
     localStorage.setItem('currentTestResults', JSON.stringify(result));
-  }, [testCompleted, duration, timeRemaining, charactersTyped, incorrectKeystrokes, correctKeystrokes, backspaces, consistency, commonErrors, missedCharacters, category, difficulty]);
+  }, [charactersTyped, incorrectKeystrokes, backspaces, duration, timeRemaining, commonErrors, missedCharacters, category, difficulty, consistency]);
 
   useEffect(() => {
     if (!isTestActive || isPaused || timeRemaining <= 0) return undefined;
@@ -91,7 +93,7 @@ const TypingTestInterface = () => {
       setTimeRemaining((previous) => {
         if (previous <= 1) {
           clearInterval(timer);
-          setTimeout(completeTest, 0);
+          setTimeout(() => completeTest(), 0);
           return 0;
         }
         return previous - 1;
@@ -111,19 +113,19 @@ const TypingTestInterface = () => {
     setWpmSamples((samples) => [...samples.slice(-29), metrics.netWpm]);
   }, [duration, timeRemaining, charactersTyped, incorrectKeystrokes, isTestActive, isPaused]);
 
-  useEffect(() => {
-    setConsistency(calculateConsistency(wpmSamples));
-  }, [wpmSamples]);
+  useEffect(() => setConsistency(calculateConsistency(wpmSamples)), [wpmSamples]);
 
   const resetMetrics = () => {
+    completionRef.current = false;
     setGrossWpm(0); setNetWpm(0); setAccuracy(100); setCharactersTyped(0);
     setCorrectKeystrokes(0); setIncorrectKeystrokes(0); setBackspaces(0);
     setConsistency(100); setWpmSamples([]); setCommonErrors({}); setMissedCharacters([]);
   };
 
   const handleStartTest = () => {
+    resetMetrics();
     setIsTestActive(true); setIsPaused(false); setTestCompleted(false);
-    setTimeRemaining(duration); resetMetrics(); setIsSettingsCollapsed(true);
+    setTimeRemaining(duration); setIsSettingsCollapsed(true);
   };
   const handlePauseTest = () => setIsPaused(true);
   const handleResumeTest = () => setIsPaused(false);
@@ -131,34 +133,42 @@ const TypingTestInterface = () => {
   const handleRestartTest = () => { setIsTestActive(false); setIsPaused(false); setTestCompleted(false); setTimeRemaining(duration); resetMetrics(); };
 
   const handleKeystroke = useCallback((event) => {
-    setCharactersTyped((value) => value + 1);
+    setCharactersTyped((count) => count + 1);
     if (event.isCorrect) {
-      setCorrectKeystrokes((value) => value + 1);
+      setCorrectKeystrokes((count) => count + 1);
     } else {
-      setIncorrectKeystrokes((value) => value + 1);
-      setCommonErrors((previous) => ({
-        ...previous,
-        [event.expectedChar || 'missing']: (previous[event.expectedChar || 'missing'] || 0) + 1,
-      }));
+      setIncorrectKeystrokes((count) => count + 1);
+      setCommonErrors((previous) => ({ ...previous, [event.expectedChar || 'missing']: (previous[event.expectedChar || 'missing'] || 0) + 1 }));
       setMissedCharacters((previous) => [...previous, { intended: event.expectedChar, typed: event.char }]);
     }
-  }, []);
+
+    // Recalculate on every keystroke so the live speed is not waiting for the timer tick.
+    const elapsedSeconds = Math.max(1, duration - timeRemaining);
+    const nextCharacters = charactersTyped + 1;
+    const nextErrors = incorrectKeystrokes + (event.isCorrect ? 0 : 1);
+    const metrics = calculateTypingMetrics({ charactersTyped: nextCharacters, errors: nextErrors, elapsedSeconds, targetWpm: 60 });
+    setGrossWpm(metrics.grossWpm);
+    setNetWpm(metrics.netWpm);
+    setAccuracy(metrics.accuracy);
+  }, [charactersTyped, incorrectKeystrokes, duration, timeRemaining]);
 
   useEffect(() => {
-    const saved = localStorage.getItem('typingTestSettings');
-    if (saved) setSettings(JSON.parse(saved));
+    try {
+      const saved = localStorage.getItem('typingTestSettings');
+      if (saved) setSettings(JSON.parse(saved));
+    } catch (error) {
+      localStorage.removeItem('typingTestSettings');
+    }
   }, []);
-
-  const handleViewResults = () => navigate('/test-results');
 
   return (
     <div className="min-h-screen bg-background">
       <NavigationBar />
       <TestProgressOverlay isActive={isTestActive && !isPaused} testDuration={duration} onTestComplete={completeTest} />
       <div className="pt-16"><div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <div className="mb-8"><div className="flex items-center justify-between"><div><h1 className="text-3xl font-heading font-bold text-foreground">Typing Test Interface</h1><p className="text-muted-foreground mt-2">Test your typing speed and accuracy with real-time feedback</p></div><div className="flex items-center space-x-2"><Icon name="Keyboard" size={24} className="text-primary" /><span className="text-sm text-muted-foreground">{new Date().toLocaleDateString()}</span></div></div></div>
+        <div className="mb-8 flex items-center justify-between"><div><h1 className="text-3xl font-heading font-bold text-foreground">Typing Test Interface</h1><p className="text-muted-foreground mt-2">Test your typing speed and accuracy with real-time feedback</p></div><div className="flex items-center space-x-2"><Icon name="Keyboard" size={24} className="text-primary" /><span className="text-sm text-muted-foreground">{new Date().toLocaleDateString()}</span></div></div>
         {!isTestActive && !testCompleted && <TestCustomization duration={duration} setDuration={setDuration} difficulty={difficulty} setDifficulty={setDifficulty} category={category} setCategory={setCategory} onStartTest={handleStartTest} isTestActive={isTestActive} className="mb-6" />}
-        <TestControls isTestActive={isTestActive} isPaused={isPaused} onStart={handleStartTest} onPause={handlePauseTest} onResume={handleResumeTest} onRestart={handleRestartTest} onStop={handleStopTest} onViewResults={handleViewResults} testCompleted={testCompleted} className="mb-6" />
+        <TestControls isTestActive={isTestActive} isPaused={isPaused} onStart={handleStartTest} onPause={handlePauseTest} onResume={handleResumeTest} onRestart={handleRestartTest} onStop={handleStopTest} onViewResults={() => navigate('/test-results')} testCompleted={testCompleted} className="mb-6" />
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6"><div className="lg:col-span-2"><TypingArea testText={testText} isTestActive={isTestActive && !isPaused} onKeystroke={handleKeystroke} onTestComplete={completeTest} /></div><div><LiveMetrics wpm={netWpm} accuracy={accuracy} timeRemaining={timeRemaining} wordsTyped={Math.round(charactersTyped / 5)} totalKeystrokes={charactersTyped} correctKeystrokes={correctKeystrokes} /></div></div>
         <SettingsPanel isCollapsed={isSettingsCollapsed} onToggle={() => setIsSettingsCollapsed((value) => !value)} settings={settings} onSettingsChange={(value) => { setSettings(value); localStorage.setItem('typingTestSettings', JSON.stringify(value)); }} />
         {testCompleted && <div className="mt-6 bg-success/10 border border-success/20 rounded-lg p-6"><div className="flex items-center space-x-3"><Icon name="CheckCircle" size={24} className="text-success" /><div><h3 className="text-lg font-heading font-semibold text-success">Test Completed!</h3><p className="text-success/80 mt-1">Gross {grossWpm} WPM • Net {netWpm} WPM • {accuracy}% accuracy • Consistency {consistency}%.</p></div></div></div>}
@@ -167,4 +177,5 @@ const TypingTestInterface = () => {
     </div>
   );
 };
+
 export default TypingTestInterface;
