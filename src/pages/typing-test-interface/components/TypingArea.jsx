@@ -41,7 +41,7 @@ const TypingArea = ({ testText, isTestActive, onKeystroke, onTestComplete, class
       added.split('').forEach((typedChar, offset) => {
         const absoluteIndex = start + offset;
         const expectedWord = words[wordIndex] || '';
-        const expectedChar = nextValue === '' ? '' : expectedWord[absoluteIndex];
+        const expectedChar = expectedWord[absoluteIndex];
         const isCorrect = typedChar === expectedChar;
 
         onKeystroke?.({
@@ -54,7 +54,7 @@ const TypingArea = ({ testText, isTestActive, onKeystroke, onTestComplete, class
         });
 
         if (!isCorrect) {
-          nextErrors = [...nextErrors, { intended: expectedChar, typed: typedChar, wordIndex }];
+          nextErrors = [...nextErrors, { intended: expectedChar, typed: typedChar, wordIndex, charIndex: absoluteIndex }];
         }
       });
     }
@@ -64,14 +64,8 @@ const TypingArea = ({ testText, isTestActive, onKeystroke, onTestComplete, class
     setUserInput(nextValue);
 
     if (nextValue.endsWith(' ')) {
-      const typedWord = nextValue.trim();
-      const expectedWord = words[wordIndex];
-      if (typedWord !== expectedWord) {
-        // Errors are already tracked character by character.
-      }
-
       if (wordIndex + 1 >= words.length) {
-        onTestComplete?.({ backspaces: backspaces + (nextValue.length < previousLength ? 1 : 0) });
+        onTestComplete?.({ backspaces });
         return;
       }
 
@@ -80,7 +74,7 @@ const TypingArea = ({ testText, isTestActive, onKeystroke, onTestComplete, class
     }
   }, [isTestActive, userInput, words, wordIndex, errors, backspaces, onKeystroke, onTestComplete]);
 
-  const charAt = (word, wordIndexValue, charIndex) => {
+  const charAt = (wordIndexValue, charIndex) => {
     if (wordIndexValue !== wordIndex) return '';
     return typedCharacters[charIndex] || '';
   };
@@ -103,7 +97,7 @@ const TypingArea = ({ testText, isTestActive, onKeystroke, onTestComplete, class
               index < wordIndex ? 'text-success' : 'text-muted-foreground'
             }`}>
               {word.split('').map((char, charIndex) => {
-                const typedChar = index === wordIndex ? charAt(word, index, charIndex) : '';
+                const typedChar = charAt(index, charIndex);
                 const charClass = typedChar
                   ? typedChar === char ? 'text-success bg-success/10' : 'text-error bg-error/10'
                   : index === wordIndex && charIndex === typedCharacters.length ? 'bg-primary text-primary-foreground animate-pulse' : '';
@@ -128,7 +122,7 @@ const TypingArea = ({ testText, isTestActive, onKeystroke, onTestComplete, class
         />
         <div className="mt-3 text-sm text-muted-foreground flex items-center space-x-4">
           <span className="flex items-center space-x-1"><span className="w-3 h-3 bg-success/20 rounded" /> <span>Correct</span></span>
-          <span class="flex items-center space-x-1"><span className="w-3 h-3 bg-error/20 rounded" /> <span>Error</span></span>
+          <span className="flex items-center space-x-1"><span className="w-3 h-3 bg-error/20 rounded" /> <span>Error</span></span>
           <span className="flex items-center space-x-1"><span className="w-3 h-3 bg-primary/20 rounded" /> <span>Current</span></span>
         </div>
       </div>
